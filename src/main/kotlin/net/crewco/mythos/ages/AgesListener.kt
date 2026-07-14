@@ -57,10 +57,17 @@ class AgesListener(
     }
 
     /**
-     * While the waters are up, the world is trying to kill you — and it does it *in the world*,
-     * not in a scoreboard. Water at your feet, drowning damage, and no bottom to stand on.
+     * **The water actually rises, and it actually goes back down.**
      *
-     * The gods are unaffected. They are watching from somewhere dry, which is the point.
+     * Every block it drowns is written through a `Scar` — a named change-set the engine remembers,
+     * on disk, across restarts. When the nine days are up, `terraform.heal("flood")` puts every
+     * single block back, spread over ticks, on each block's own region.
+     *
+     * This is the rule for any story that wrecks the world temporarily: *if you flood it, you can
+     * put it back.* A crater from a thunderbolt is a decision. A flood that never recedes is a bug.
+     *
+     * The sea climbs a level every few seconds, so you can watch it come. The gods stay dry, which
+     * is the entire point of being one.
      */
     fun drown() {
         context.schedulers.globalRepeating(60, 60) {
@@ -69,22 +76,38 @@ class AgesListener(
                 recede()
                 return@globalRepeating
             }
+
+            val scar = mythos.terraform.scar(FLOOD_SCAR)
             val ark = state.ark
 
+            // How high the water has climbed, as a fraction of the nine days.
+            val elapsed = 1.0 - (state.floodEnds - System.currentTimeMillis()).toDouble() / FloodPower.FLOOD_MILLIS
+            val waterline = (SEA_FLOOR + (HIGH_WATER - SEA_FLOOR) * elapsed.coerceIn(0.0, 1.0)).toInt()
+
             Bukkit.getOnlinePlayers().forEach { player ->
-                val role = mythos.roles.roleOf(player.uniqueId)
-                if (role != null && role.tier != RoleTier.MORTAL) return@forEach // gods stay dry
                 if (mythos.realms.realmOf(player)?.id != "gaia") return@forEach
 
                 context.schedulers.entity(player) {
                     val safe = ark != null && player.world == ark.world &&
                         player.location.distanceSquared(ark) <= ArkPower.ARK_RADIUS * ArkPower.ARK_RADIUS
+
+                    // The sea comes up around everyone — the ark is a dry island in it, not an
+                    // exemption from the weather.
+                    val here = player.location
+                    val radius = if (safe) 0 else 10
+                    for (x in -radius..radius) for (z in -radius..radius) {
+                        for (y in SEA_FLOOR..waterline) {
+                            val block = here.clone().add(x.toDouble(), 0.0, z.toDouble()).also { it.y = y.toDouble() }.block
+                            if (block.type == Material.AIR) scar.set(block, Material.WATER)
+                        }
+                    }
+
+                    val role = mythos.roles.roleOf(player.uniqueId)
+                    if (role != null && role.tier != RoleTier.MORTAL) return@entity // gods stay dry
                     if (safe) return@entity
 
-                    val feet = player.location.block
-                    if (feet.type == Material.AIR && player.location.blockY < 90) feet.type = Material.WATER
                     player.damage(2.0)
-                    player.sendActionBar(mm("<aqua>The water is still coming up."))
+                    player.sendActionBar(mm("<aqua>The water is still coming up. <dark_gray>(y $waterline)"))
                 }
             }
         }
@@ -95,11 +118,23 @@ class AgesListener(
         state.save()
         mythos.realms.world("gaia")?.setStorm(false)
 
+        // Every block the flood touched, put back. This is the whole reason the engine has a
+        // terraform service: a story is allowed to break the world, but it has to clean up.
+        val drowned = mythos.terraform.size(FLOOD_SCAR)
+        mythos.terraform.heal(FLOOD_SCAR)
+
         Bukkit.getServer().sendMessage(mm(""))
-        Bukkit.getServer().sendMessage(mm("<aqua>The waters go down."))
+        Bukkit.getServer().sendMessage(mm("<aqua>The waters go down. <dark_gray><i>($drowned blocks of it, over the next few seconds.)"))
         Bukkit.getServer().sendMessage(mm("<dark_gray><i>The chest grounds on a mountain. Two people get out and look at an empty world."))
         Bukkit.getServer().sendMessage(mm("<gray>They are told: <white>throw your mother's bones behind you<gray>. <dark_gray><i>/power stones"))
         Bukkit.getServer().sendMessage(mm(""))
+        mythos.chronicle.record("story", "<aqua>The waters went down. The world was as it had been, and empty.")
+    }
+
+    private companion object {
+        const val FLOOD_SCAR = "ages:flood"
+        const val SEA_FLOOR = 62
+        const val HIGH_WATER = 90
     }
 
     @EventHandler
@@ -120,6 +155,9 @@ class AgesListener(
         if (event.scope == MythosResetEvent.Scope.PLAYER) return
         state.clear()
         mythos.realms.world("gaia")?.setStorm(false)
+        // The engine heals every scar on a world reset anyway, but a STORY reset shouldn't leave
+        // an ocean standing on top of a world where the flood never happened either.
+        mythos.terraform.heal(FLOOD_SCAR)
         context.logger.info("The waters never came. Everyone is alive again.")
     }
 }

@@ -64,12 +64,10 @@ class ArkPower(
         deucalion.sendMessage(mm("<aqua>You build it, and it looks ridiculous, and it is going to be the only thing left."))
         deucalion.sendMessage(mm("<dark_gray><i>Everything within <white>${ARK_RADIUS}</white> blocks of it will survive. Choose who you tell."))
 
-        context.schedulers.global {
-            Bukkit.getServer().sendMessage(
-                mm("<dark_gray>» <aqua>Deucalion <gray>is building a large wooden chest at <white>${here.blockX}, ${here.blockY}, ${here.blockZ}<gray>."),
-            )
-            Bukkit.getServer().sendMessage(mm("<dark_gray><i>   Everyone finds this extremely funny."))
-        }
+        Bukkit.getServer().sendMessage(
+            mm("<dark_gray>» <aqua>Deucalion <gray>is building a large wooden chest at <white>${here.blockX}, ${here.blockY}, ${here.blockZ}<gray>."),
+        )
+        Bukkit.getServer().sendMessage(mm("<dark_gray><i>   Everyone finds this extremely funny."))
 
         mythos.chronicle.record("story", "<aqua>Deucalion <gray>built a chest at ${here.blockX}, ${here.blockY}, ${here.blockZ}, and was laughed at.")
         mythos.eras.complete(ERA, "the_ark", "a chest was built, and provisioned, and mocked")
@@ -113,6 +111,13 @@ class FloodPower(
             return false
         }
 
+        /*
+         * "mortal" is a role belonging to OlympianOrder — a different jar. Asking the engine what it
+         * calls a person means this chapter works on a server whose humans are called something else
+         * entirely, and breaks on none of them.
+         */
+        val human = mythos.roles.defaultRole() ?: "mortal"
+
         val ark = state.ark
         state.flooding = true
         state.floodEnds = System.currentTimeMillis() + FLOOD_MILLIS
@@ -122,7 +127,7 @@ class FloodPower(
             val drowned = ArrayList<String>()
             val saved = ArrayList<String>()
 
-            mythos.roles.holders("mortal").toList().forEach { uuid ->
+            mythos.roles.holders(human).toList().forEach { uuid ->
                 val mortal = Bukkit.getPlayer(uuid)
                 val profile = mythos.profiles.profile(uuid)
 
@@ -140,7 +145,7 @@ class FloodPower(
                 drowned += profile.name
             }
 
-            mythos.roles.seal("mortal", "there is no such thing as a human being any more")
+            mythos.roles.seal(human, "there is no such thing as a human being any more")
 
             mythos.narrator.tell(
                 listOf(
@@ -163,12 +168,56 @@ class FloodPower(
                 world.isThundering = true
                 world.weatherDuration = (FLOOD_MILLIS / 50).toInt()
             }
+
+            // It does not end on a timer unless he lets it. He has to look at what's left and stop.
+            context.schedulers.entity(zeus) {
+                zeus.sendMessage(mm(""))
+                zeus.sendMessage(mm("<aqua>It is raining, and it will not stop until you stop it. <white>/power recede"))
+                zeus.sendMessage(mm("<dark_gray><i>There is a wooden box down there. You could go and look at it."))
+                zeus.sendMessage(mm(""))
+            }
         }
         return true
     }
 
     companion object {
         const val FLOOD_MILLIS = 5 * 60 * 1000L
+    }
+}
+
+/**
+ * **He stops it when he decides to.**
+ *
+ * The flood used to end on a timer, which meant the most consequential act in the mythology was
+ * undone by a `System.currentTimeMillis()` check. Now Zeus looks down, sees a wooden box with two
+ * people in it, and *chooses* to stop — and the waters go back down because a player said so.
+ *
+ * The timer is still there, and it is a coward's mercy: if he never comes back, the rain stops on
+ * its own eventually. But the story wants him to have to do it.
+ */
+class RecedePower(
+    private val mythos: Mythos,
+    private val state: FloodState,
+) : Power {
+    override val id = "recede"
+    override val displayName = "Enough"
+    override val description = "Look at what is left, and stop. /power recede"
+    override val cooldownSeconds = 0
+
+    override fun use(ctx: PowerContext): Boolean {
+        val zeus = ctx.player
+        if (!state.flooding) {
+            zeus.sendMessage(mm("<red>It is not raining. <gray>Whatever you are feeling, it is not that."))
+            return false
+        }
+        // Ending it early — the waters go down the moment he says so.
+        state.floodEnds = System.currentTimeMillis()
+        state.save()
+
+        zeus.sendMessage(mm("<aqua>You stop."))
+        zeus.sendMessage(mm("<dark_gray><i>There is a wooden box down there with two people in it, and you find that you are relieved."))
+        mythos.chronicle.record("story", "<yellow>Zeus <gray>stopped the rain himself. He did not have to. He is not <i>only</i> that.")
+        return true
     }
 }
 
@@ -215,10 +264,11 @@ class StonesPower(
 
         // Open the role on the first throw — there are humans again, and the engine needs to
         // know before it can hand one out.
-        if (mythos.roles.isSealed("mortal")) mythos.roles.open("mortal", "there are people again")
+        val human = mythos.roles.defaultRole() ?: "mortal"
+        if (mythos.roles.isSealed(human)) mythos.roles.open(human, "there are people again")
 
         context.schedulers.global {
-            mythos.roles.assign(next, "mortal", "thrown over a shoulder, without looking")
+            mythos.roles.assign(next, human, "thrown over a shoulder, without looking")
             val born = mythos.profiles.profile(next).name
             val count = state.throwStone()
             state.save()

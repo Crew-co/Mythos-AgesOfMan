@@ -31,6 +31,7 @@ class AgesOfManAddon : AddonBase() {
 
         mythos.powers.register(ArkPower(mythos, context, state))
         mythos.powers.register(FloodPower(mythos, context, state))
+        mythos.powers.register(RecedePower(mythos, state))
         mythos.powers.register(StonesPower(mythos, context, state))
         mythos.powers.register(WarnPower(mythos, context))
 
@@ -42,7 +43,7 @@ class AgesOfManAddon : AddonBase() {
         // Zeus ends the world; Prometheus, from a rock, saves exactly one person from it.
         // Both roles belong to other jars, and neither jar had any reason to give them these.
         context.schedulers.globalDelayed(1) {
-            mythos.roles.extend("zeus") { it.copy(powers = (it.powers + "flood").distinct()) }
+            mythos.roles.extend("zeus") { it.copy(powers = (it.powers + listOf("flood", "recede")).distinct()) }
             mythos.roles.extend("prometheus") { it.copy(powers = (it.powers + "warn").distinct()) }
         }
 
