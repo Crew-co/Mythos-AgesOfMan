@@ -1,0 +1,6 @@
+name: AgesOfMan
+version: 0.1.0
+main: net.crewco.mythos.ages.AgesOfManAddon
+api-version: 2
+authors: [ Crew-co ]
+description: Mankind gets worse. Zeus drowns everyone. Two people repopulate the world by throwing rocks over their shoulders.
